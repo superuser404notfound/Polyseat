@@ -2513,6 +2513,15 @@ func (m *Manager) Start(name string) error {
 				m.logf(name, "! %v", err)
 			}
 
+			// And the vendor's own devices, which a seat built before one of
+			// them was added does not have. Without the NVIDIA control nodes a
+			// seat starts and then has no GPU at all, so this is not optional,
+			// but a failure is still reported rather than fatal: the start
+			// below says plainly enough what is wrong if it matters.
+			if err := ensureVendorDevices(ctx, m.client, name, m.gpu, func(f string, a ...any) { m.logf(name, f, a...) }); err != nil {
+				m.logf(name, "! %v", err)
+			}
+
 			if err := startContainer(ctx, m.client, name, func(f string, a ...any) { m.logf(name, f, a...) }); err != nil {
 				return err
 			}

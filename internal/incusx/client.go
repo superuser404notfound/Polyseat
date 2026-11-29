@@ -524,6 +524,44 @@ func (c *Client) UnsetConfig(ctx context.Context, name string, keys ...string) e
 	return c.await(ctx, op)
 }
 
+// DevicesPending reports whether Configure would change any of these devices,
+// with the same meaning of nil: present and nil is a device to take off.
+//
+// Asked before a change that a running container cannot take. Incus applies a
+// device to a running container on the spot and rolls the whole update back
+// when that fails, so a caller that knows the device cannot go in live has to
+// stop the container first, and stopping one for nothing is what this avoids.
+func (c *Client) DevicesPending(name string, devices map[string]map[string]string) (bool, error) {
+	inst, _, err := c.Instance(name)
+	if err != nil {
+		return false, err
+	}
+
+	return devicesDiffer(inst.Devices, devices), nil
+}
+
+// devicesDiffer is DevicesPending without the instance, so that it can be
+// tested without Incus.
+func devicesDiffer(have, want map[string]map[string]string) bool {
+	for name, dev := range want {
+		cur, ok := have[name]
+
+		if dev == nil {
+			if ok {
+				return true
+			}
+
+			continue
+		}
+
+		if !ok || !sameDevice(cur, dev) {
+			return true
+		}
+	}
+
+	return false
+}
+
 func sameDevice(a, b map[string]string) bool {
 	if len(a) != len(b) {
 		return false

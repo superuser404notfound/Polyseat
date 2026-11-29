@@ -117,3 +117,32 @@ func TestStalledReportsTheTimeoutItRepairedFor(t *testing.T) {
 		t.Errorf("returned %v, want the deadline error", err)
 	}
 }
+
+// devicesDiffer decides whether a seat is stopped before a change it cannot
+// take while running, so a wrong "no" puts the change into a running container
+// and Incus throws the whole update away, and a wrong "yes" stops a seat for
+// nothing. Both directions, and nil meaning "take it off", as in Configure.
+func TestDevicesDiffer(t *testing.T) {
+	ctl := map[string]string{"type": "unix-char", "path": "/dev/nvidiactl"}
+	have := map[string]map[string]string{"nvidiactl": ctl}
+
+	cases := []struct {
+		name string
+		want map[string]map[string]string
+		diff bool
+	}{
+		{"already there", map[string]map[string]string{"nvidiactl": {"type": "unix-char", "path": "/dev/nvidiactl"}}, false},
+		{"missing", map[string]map[string]string{"nvidia-uvm": {"type": "unix-char"}}, true},
+		{"a key changed", map[string]map[string]string{"nvidiactl": {"type": "unix-char", "path": "/dev/other"}}, true},
+		{"a key added", map[string]map[string]string{"nvidiactl": {"type": "unix-char", "path": "/dev/nvidiactl", "mode": "0666"}}, true},
+		{"to take off and there", map[string]map[string]string{"nvidiactl": nil}, true},
+		{"to take off and gone", map[string]map[string]string{"nvidia-uvm": nil}, false},
+		{"nothing asked", nil, false},
+	}
+
+	for _, c := range cases {
+		if got := devicesDiffer(have, c.want); got != c.diff {
+			t.Errorf("%s: devicesDiffer = %v, want %v", c.name, got, c.diff)
+		}
+	}
+}

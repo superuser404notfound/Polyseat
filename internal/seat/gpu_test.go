@@ -502,3 +502,61 @@ func TestNVIDIAStackMountsTheApplicationProfiles(t *testing.T) {
 		t.Errorf("%s carries keys nobody asked for: %v", profilesDevice, dev)
 	}
 }
+
+// Since Incus 7.7 a seat on NVIDIA has no GPU without these: the hook mounts
+// the nodes and the device cgroup refuses them. All four, as optional 0666
+// unix-char devices on the same path as on the host.
+func TestNVIDIAStackAllowsTheControlNodes(t *testing.T) {
+	devices := stackFor(GPU{Vendor: VendorNVIDIA}).devices
+
+	for _, node := range []string{"nvidiactl", "nvidia-uvm", "nvidia-uvm-tools", "nvidia-modeset"} {
+		dev := devices[node]
+
+		want := map[string]string{
+			"type":     "unix-char",
+			"source":   "/dev/" + node,
+			"path":     "/dev/" + node,
+			"mode":     "0666",
+			"required": "false",
+		}
+
+		for k, v := range want {
+			if dev[k] != v {
+				t.Errorf("%s: %s is %q, want %q", node, k, dev[k], v)
+			}
+		}
+
+		if len(dev) != len(want) {
+			t.Errorf("%s carries keys nobody asked for: %v", node, dev)
+		}
+	}
+}
+
+// Present and nil, as with the profiles: a seat built on NVIDIA and started on
+// an AMD host would otherwise keep devices for nodes that host has not got.
+func TestAMDStackTakesTheControlNodesOff(t *testing.T) {
+	devices := stackFor(GPU{Vendor: VendorAMD}).devices
+
+	for _, node := range controlNodes {
+		if dev, ok := devices[node]; !ok || dev != nil {
+			t.Errorf("the AMD stack does not take %s off: %v", node, dev)
+		}
+	}
+}
+
+// The cold part is what stepGPU stops a running seat for, so it must be the
+// control nodes and nothing else. The profiles mount goes in live, and a seat
+// stopped for it would be interrupted for nothing.
+func TestColdDevicesAreOnlyTheControlNodes(t *testing.T) {
+	for _, vendor := range []Vendor{VendorNVIDIA, VendorAMD} {
+		cold := coldDevices(stackFor(GPU{Vendor: vendor}))
+
+		if len(cold) != len(controlNodes) {
+			t.Errorf("vendor %v: cold devices are %v, want the %d control nodes", vendor, cold, len(controlNodes))
+		}
+
+		if _, ok := cold[profilesDevice]; ok {
+			t.Errorf("vendor %v: %s counts as cold", vendor, profilesDevice)
+		}
+	}
+}

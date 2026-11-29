@@ -239,9 +239,9 @@ func stackFor(gpu GPU) stack {
 
 			// Taken off for the same reason. It points at a directory the
 			// NVIDIA driver package owns, which an AMD host does not have.
-			devices: map[string]map[string]string{
+			devices: withControlNodes(map[string]map[string]string{
 				profilesDevice: nil,
-			},
+			}, false),
 
 			// Mesa is already in the vendor neutral set, and since Arch folded
 			// libva-mesa-driver into it (mesa 1:24.2.7-1 replaces it), that
@@ -296,9 +296,9 @@ func stackFor(gpu GPU) stack {
 				"nvidia.runtime":             "true",
 				"nvidia.driver.capabilities": "all",
 			},
-			devices: map[string]map[string]string{
+			devices: withControlNodes(map[string]map[string]string{
 				profilesDevice: profilesMount(),
-			},
+			}, true),
 			packages:    nil,
 			driverFlags: driverFlags,
 			env: []string{
@@ -309,6 +309,79 @@ func stackFor(gpu GPU) stack {
 			adapter: "",
 		}
 	}
+}
+
+// controlNodes are the NVIDIA character devices that are not a card: the
+// driver's control node, the unified memory nodes CUDA and NVENC open, and
+// modeset. The Incus device for each is named after the node.
+var controlNodes = []string{"nvidiactl", "nvidia-uvm", "nvidia-uvm-tools", "nvidia-modeset"}
+
+// controlNodeDevice is the Incus device that lets a seat open one of them.
+//
+// Incus used to make this unnecessary and since 7.7 does not. Its gpu device
+// leaves these nodes to the NVIDIA hook whenever nvidia.runtime is on, and
+// until 7.6 it told the hook NVIDIA_VISIBLE_DEVICES=none, so the hook brought
+// libraries and no devices. 7.7 tells it the card's UUID instead, and the hook
+// then mounts the nodes into the seat. In an unprivileged container it does
+// that with --no-cgroups, so the nodes are there and the device cgroup still
+// refuses them: open(2) on /dev/nvidiactl gives EPERM on a node that says 0666,
+// while /dev/nvidia0, which the gpu device allows itself, opens. Measured on
+// 2026-11-29 after the host went from Incus 7.6.0 to 7.7.0: nvidia-smi in the
+// seat said "Failed to initialize NVML: Unknown Error", EGL could not list a
+// device, Sway exited at once and systemd restarted it four hundred times, and
+// the seat sat in "starting" because Sunshine waits for Sway. With these four
+// devices the same seat came up on NVENC.
+//
+// A unix-char device per node is what Incus itself writes for them when the
+// runtime is off, see getNvidiaNonCardDevices in its gpu_physical.go, so this
+// is the allow rule Incus would have made, made by name. On a 7.6 host it is
+// Incus that creates the nodes from these devices, which is just as good.
+//
+// required=false because the uvm nodes and modeset only exist once something
+// has loaded those modules, and a seat that refuses to start over a missing
+// uvm node is worse than one that starts and gets it when it appears. mode
+// 0666 for the same reason the gpu device has it.
+//
+// These cannot be added to a running container while the hook has mounted the
+// nodes: Incus tries to mount each one live, fails on the mount that is
+// already there and rolls the whole update back. See stepGPU, which stops the
+// seat for them.
+func controlNodeDevice(node string) map[string]string {
+	return map[string]string{
+		"type":     "unix-char",
+		"source":   "/dev/" + node,
+		"path":     "/dev/" + node,
+		"mode":     "0666",
+		"required": "false",
+	}
+}
+
+// withControlNodes adds the control node devices to a vendor's devices, or
+// on a card that is not NVIDIA takes them off, the way profilesDevice is.
+func withControlNodes(devices map[string]map[string]string, nvidia bool) map[string]map[string]string {
+	for _, node := range controlNodes {
+		if nvidia {
+			devices[node] = controlNodeDevice(node)
+		} else {
+			devices[node] = nil
+		}
+	}
+
+	return devices
+}
+
+// coldDevices is the part of a vendor's devices that a running seat cannot
+// be given, which is the control nodes.
+func coldDevices(s stack) map[string]map[string]string {
+	cold := map[string]map[string]string{}
+
+	for _, node := range controlNodes {
+		if dev, ok := s.devices[node]; ok {
+			cold[node] = dev
+		}
+	}
+
+	return cold
 }
 
 // profilesDevice is the Incus device carrying NVIDIA's application profiles.
@@ -460,6 +533,29 @@ func ensureCard(ctx context.Context, client *incusx.Client, name string, gpu GPU
 		log("this machine has more than one card, so this seat is given %s alone", pci)
 	} else {
 		log("this seat is given every card this machine has")
+	}
+
+	return nil
+}
+
+// ensureVendorDevices gives a stopped seat the devices its card's vendor
+// needs, see stackFor.
+//
+// Before a start, for the reason ensureCard is: a seat built before a device
+// was added here, which on 2026-11-29 was every seat on every NVIDIA host once
+// Incus 7.7 arrived, is repaired by being started rather than by being built
+// again. Only while the container is stopped, because the control nodes cannot
+// go into a running one, see controlNodeDevice.
+//
+// Idempotent and quiet when nothing is missing.
+func ensureVendorDevices(ctx context.Context, client *incusx.Client, name string, gpu GPU, log Logger) error {
+	changed, err := client.Configure(ctx, name, nil, stackFor(gpu).devices)
+	if err != nil {
+		return fmt.Errorf("give the seat the devices its card needs: %w", err)
+	}
+
+	if changed && log != nil {
+		log("this seat was missing devices its card needs, they are added now")
 	}
 
 	return nil

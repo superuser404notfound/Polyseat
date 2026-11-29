@@ -52,7 +52,13 @@ Incus rather than Podman or systemd-nspawn, for three concrete reasons:
    libnvidia-container. On a rolling release this is essential - otherwise the
    container userspace drifts against the host kernel module after every
    `nvidia-utils` update. With nspawn you would have to rebuild
-   libnvidia-container by hand. On AMD the key is set to `false` and the `gpu`
+   libnvidia-container by hand. The driver's control nodes (`nvidiactl`,
+   `nvidia-uvm`, `nvidia-uvm-tools`, `nvidia-modeset`) are each a `unix-char`
+   device of their own. Incus leaves them to the hook while the runtime is on,
+   and since Incus 7.7 the hook mounts them without letting the seat open them,
+   which leaves a seat with no GPU at all. They cannot be added to a running
+   seat, so provisioning stops one that lacks them, and a start adds them
+   before the container comes up. On AMD the key is set to `false` and the `gpu`
    device alone is the whole arrangement: Mesa is a package inside the seat,
    nothing crosses the boundary but the render node, and there is no version to
    keep in step. See [amd.md](amd.md), which is honest about

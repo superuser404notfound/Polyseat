@@ -392,6 +392,17 @@ func (p *Provisioner) waitSystemd(ctx context.Context) error {
 func (p *Provisioner) restartContainer(ctx context.Context) error {
 	p.Log("restarting the container so the new configuration takes effect")
 
+	if err := p.stopContainer(ctx); err != nil {
+		return err
+	}
+
+	return p.startAgain(ctx)
+}
+
+// stopContainer is the first half of restartContainer: the session first, so
+// that Sway and Sunshine go down in order, then the container, forced if it
+// will not go.
+func (p *Provisioner) stopContainer(ctx context.Context) error {
 	if _, _, err := p.Client.Try(ctx, p.name(), append(playerPrefix(p.uid),
 		"systemctl", "--user", "stop", "polyseat-sway.service")...); err != nil {
 		p.Log("! could not stop the session cleanly: %v", err)
@@ -409,6 +420,11 @@ func (p *Provisioner) restartContainer(ctx context.Context) error {
 		}
 	}
 
+	return nil
+}
+
+// startAgain is the second half of restartContainer.
+func (p *Provisioner) startAgain(ctx context.Context) error {
 	if err := p.Client.Start(ctx, p.name()); err != nil {
 		return err
 	}
@@ -2700,8 +2716,46 @@ func (p *Provisioner) stepGPU(ctx context.Context) error {
 		devices[k] = v
 	}
 
+	// The control nodes cannot go into a running container, see
+	// controlNodeDevice: Incus would try, fail, and throw away everything else
+	// in this update with them. So a running seat that lacks them is stopped
+	// first and started once they are written, which is the restart below
+	// taken apart. Asked rather than always done, because a seat that has them
+	// must not be stopped for nothing.
+	stopped := false
+
+	cold, err := p.Client.DevicesPending(p.name(), coldDevices(p.stack()))
+	if err != nil {
+		return err
+	}
+
+	if cold {
+		status, err := p.Client.Status(p.name())
+		if err != nil {
+			return err
+		}
+
+		if status == "Running" {
+			p.Log("stopping the container, the devices its card needs can only be added while it is off")
+
+			if err := p.stopContainer(ctx); err != nil {
+				return err
+			}
+
+			stopped = true
+		}
+	}
+
 	changed, err := p.Client.Configure(ctx, p.name(), config, devices)
 	if err != nil {
+		// Started again either way, so that a failed write does not leave
+		// behind a seat that was running before this and is not now.
+		if stopped {
+			if serr := p.startAgain(ctx); serr != nil {
+				p.Log("! the container did not start again: %v", serr)
+			}
+		}
+
 		return err
 	}
 
@@ -2710,7 +2764,11 @@ func (p *Provisioner) stepGPU(ctx context.Context) error {
 	// container either, so a change here costs a restart. Nothing changed means
 	// nothing to restart, which is what keeps re-provisioning a healthy seat
 	// from interrupting it.
-	if changed {
+	if stopped {
+		if err := p.startAgain(ctx); err != nil {
+			return err
+		}
+	} else if changed {
 		if err := p.restartContainer(ctx); err != nil {
 			return err
 		}
