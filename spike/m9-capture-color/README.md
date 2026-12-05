@@ -8,6 +8,13 @@ output that is in plain SDR, asked for BT.2020 with the ST2084 PQ transfer
 function, and received a ten bit buffer whose pixels are PQ encoded. The patch
 that made the asking possible is forty lines in one file.
 
+**Measured again on 2026-12-05** against the merge request as it stood after
+review, at dcc43d4f: same 438 of 1023. The patch had to be redone by hand
+because scene.c now types its sources with an enum, and
+`wlr_ext_image_capture_source_v1_create_with_scene_output()` takes only the
+reference `wlr_scene_output`. That source is now one per output and shared by
+every capture of it, so a colour set on it applies to all of them.
+
 This matters because it is the opposite of what M8 did, and M8 was rejected for
 exactly that reason.
 
@@ -73,6 +80,13 @@ at the commit named in `patches/BASE`. Four changes in
 4. `wlr_ext_image_capture_source_v1_set_image_description()`, which refuses for
    any source that does not composite the scene again, and picks a ten bit
    format when the caller passes `DRM_FORMAT_INVALID` and asks for PQ
+
+`patches/mr5443-empty-cursor-list.patch` is not part of it. At dcc43d4f the
+merge request itself crashes in `scene_output_source_update_session_cursor()`
+on any output without a cursor, the probe's headless output among them:
+`wl_list_for_each` over an empty list leaves the pointer on the list head, not
+on NULL, so the `== NULL` check after it never fires. The script puts that fix
+into both trees and skips it once it no longer applies.
 
 It is deliberately the smallest thing that answers the question. **It is not an
 implementation of merge request 448**: there is no protocol glue, no way for a

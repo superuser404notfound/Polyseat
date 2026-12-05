@@ -1,0 +1,21 @@
+diff --git a/types/ext_image_capture_source_v1/scene.c b/types/ext_image_capture_source_v1/scene.c
+index 94dab3ad..6882ccfd 100644
+--- a/types/ext_image_capture_source_v1/scene.c
++++ b/types/ext_image_capture_source_v1/scene.c
+@@ -536,13 +536,11 @@ static void scene_output_source_update_painted_cursors(struct scene_output_sourc
+ static void scene_output_source_update_session_cursor(struct scene_output_source *source) {
+ 	if (source->cursor_source.tracked == NULL) {
+ 		struct wlr_output *real_output = source->ref_output->output;
+-		struct wlr_output_cursor *first_cursor = NULL;
+-		wl_list_for_each(first_cursor, &real_output->cursors, link) {
+-			break;
+-		}
+-		if (first_cursor == NULL) {
++		if (wl_list_empty(&real_output->cursors)) {
+ 			return;
+ 		}
++		struct wlr_output_cursor *first_cursor =
++			wl_container_of(real_output->cursors.next, first_cursor, link);
+ 		source->cursor_source.tracked = session_cursor_create(first_cursor, source);
+ 		if (source->cursor_source.tracked == NULL) {
+ 			return;

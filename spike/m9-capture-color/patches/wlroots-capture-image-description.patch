@@ -1,19 +1,19 @@
 diff --git a/include/wlr/types/wlr_ext_image_capture_source_v1.h b/include/wlr/types/wlr_ext_image_capture_source_v1.h
-index 9903d091..12eeab83 100644
+index 66a88ac8..6a6d6839 100644
 --- a/include/wlr/types/wlr_ext_image_capture_source_v1.h
 +++ b/include/wlr/types/wlr_ext_image_capture_source_v1.h
-@@ -18,6 +18,7 @@ struct wlr_scene_node;
+@@ -16,6 +16,7 @@
+ 
  struct wlr_allocator;
  struct wlr_renderer;
- struct wlr_output_layout;
 +struct wlr_output_image_description;
  
  /**
   * A screen capture source.
-@@ -197,6 +198,25 @@ struct wlr_ext_image_capture_source_v1 *wlr_ext_image_capture_source_v1_create_w
-  * or NULL if the image capture source is not managed by
-  * wlr_ext_output_image_capture_source_manager_v1.
+@@ -194,4 +195,27 @@ struct wlr_ext_image_capture_source_v1 *wlr_ext_image_capture_source_v1_create_w
   */
+ struct wlr_output *wlr_output_try_from_ext_image_capture_source_v1(struct wlr_ext_image_capture_source_v1 *source);
+ 
 +/**
 + * Ask a capture source to hand out frames in a given colour.
 + *
@@ -22,6 +22,10 @@ index 9903d091..12eeab83 100644
 + * wlr_ext_image_capture_source_v1_create_with_scene_node(), which composite
 + * the scene again into a private output and can therefore convert. Returns
 + * false for any other source, and for a colour the source cannot present.
++ *
++ * A source made with wlr_ext_image_capture_source_v1_create_with_scene_output()
++ * is shared by every capture of that output, so the colour set here applies to
++ * all of them.
 + *
 + * Pass NULL to go back to the default, which is sRGB.
 + *
@@ -33,33 +37,27 @@ index 9903d091..12eeab83 100644
 +	const struct wlr_output_image_description *image_desc,
 +	uint32_t render_format);
 +
- struct wlr_output *wlr_output_try_from_ext_image_capture_source_v1(struct wlr_ext_image_capture_source_v1 *source);
- 
  #endif
 diff --git a/types/ext_image_capture_source_v1/scene.c b/types/ext_image_capture_source_v1/scene.c
-index c960d4ba..d9e036ab 100644
+index 94dab3ad..5de4e1e6 100644
 --- a/types/ext_image_capture_source_v1/scene.c
 +++ b/types/ext_image_capture_source_v1/scene.c
-@@ -1,3 +1,4 @@
-+#include <drm_fourcc.h>
- #include <assert.h>
- #include <limits.h>
- #include <stdio.h>
-@@ -15,6 +16,11 @@
- struct scene_source_interface;
+@@ -29,6 +29,12 @@ struct scene_source {
+ 	size_t num_started;
+ 	bool with_cursors;
  
- struct scene_source {
 +	// Set through wlr_ext_image_capture_source_v1_set_image_description().
 +	// Without it the capture renders the way it always has, into sRGB.
 +	bool has_image_description;
 +	struct wlr_output_image_description image_description;
 +	uint32_t render_format;
- 	struct wlr_ext_image_capture_source_v1 base;
- 
- 	const struct scene_source_interface *impl;
-@@ -104,6 +110,12 @@ static void source_render(struct scene_source *source) {
++
+ 	struct wl_listener scene_output_destroy;
+ 	struct wl_listener output_frame;
+ };
+@@ -67,6 +73,12 @@ static void source_render(struct scene_source *source) {
  	wlr_output_state_set_enabled(&state, true);
- 	wlr_output_state_set_scale(&state, source->scale);
+ 	wlr_output_state_set_scale(&state, scale);
  	wlr_output_state_set_custom_mode(&state, buffer_width, buffer_height, 0);
 +	if (source->has_image_description) {
 +		// The format goes with the colour and not beside it: eight bits a
@@ -70,7 +68,7 @@ index c960d4ba..d9e036ab 100644
  	bool ok = wlr_scene_output_build_state(scene_output, &state, NULL) &&
  		wlr_output_commit_state(scene_output->output, &state);
  	wlr_output_state_finish(&state);
-@@ -199,7 +211,9 @@ static bool output_test(struct wlr_output *output, const struct wlr_output_state
+@@ -167,7 +179,9 @@ static bool output_test(struct wlr_output *output, const struct wlr_output_state
  		WLR_OUTPUT_STATE_BACKEND_OPTIONAL |
  		WLR_OUTPUT_STATE_BUFFER |
  		WLR_OUTPUT_STATE_ENABLED |
@@ -81,7 +79,7 @@ index c960d4ba..d9e036ab 100644
  	if ((state->committed & ~supported) != 0) {
  		return false;
  	}
-@@ -308,6 +322,40 @@ static void source_handle_output_frame(struct wl_listener *listener, void *data)
+@@ -276,6 +290,40 @@ static void source_handle_output_frame(struct wl_listener *listener, void *data)
  	wlr_scene_output_send_frame_done(source->scene_output, &now);
  }
  
@@ -119,12 +117,12 @@ index c960d4ba..d9e036ab 100644
 +	return true;
 +}
 +
- static void source_init(struct scene_source *source, struct wlr_scene *scene,
- 		struct wl_event_loop *event_loop, struct wlr_allocator *allocator,
- 		struct wlr_renderer *renderer) {
-@@ -329,6 +377,19 @@ static void source_init(struct scene_source *source, struct wlr_scene *scene,
+ static void source_init(struct scene_source *source, enum scene_source_type type,
+ 		struct wlr_scene *scene, struct wl_event_loop *event_loop,
+ 		struct wlr_allocator *allocator, struct wlr_renderer *renderer) {
+@@ -294,6 +342,19 @@ static void source_init(struct scene_source *source, enum scene_source_type type
  
- 	source->scale = 1;
+ 	wlr_output_init_render(&source->output, allocator, renderer);
  
 +	// What this private output presents, rather than what any panel behind it
 +	// could show. There is no panel: this output exists only to be captured,
@@ -139,6 +137,6 @@ index c960d4ba..d9e036ab 100644
 +		WLR_COLOR_TRANSFER_FUNCTION_GAMMA22 |
 +		WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ;
 +
- 	source->scene_output_destroy.notify = source_handle_scene_output_destroy;
- 	wl_signal_add(&source->scene_output->events.destroy, &source->scene_output_destroy);
+ 	source->scene_output = wlr_scene_output_create(scene, &source->output);
  
+ 	source->scene_output_destroy.notify = source_handle_scene_output_destroy;

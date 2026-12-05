@@ -33,6 +33,13 @@ set -uo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PATCH="$HERE/patches/wlroots-capture-image-description.patch"
+# Not ours to carry, and not about colour. At dcc43d4f the MR crashes in
+# scene_output_source_update_session_cursor() on any output without a cursor,
+# the probe's headless one included: wl_list_for_each over an empty list leaves
+# the pointer on the list head instead of NULL. Goes into both trees, so the
+# only difference between them stays the patch above. Skipped once upstream
+# has fixed it and it no longer applies.
+FIX="$HERE/patches/mr5443-empty-cursor-list.patch"
 PROBE="$HERE/capture-probe.c"
 MR="${WLROOTS_MR:-5443}"
 WP_TAG="${WAYLAND_PROTOCOLS_TAG:-1.49}"
@@ -132,6 +139,11 @@ build_and_probe() {
 
     if [ ! -d "$dir" ]; then
         cp -r "$WORK/wlroots" "$dir" || return 2
+        if (cd "$dir" && git apply --check "$FIX") 2>/dev/null; then
+            (cd "$dir" && git apply "$FIX") || return 2
+        else
+            warn "empty cursor list fix does not apply to $name, assuming upstream has it"
+        fi
         if [ "$apply" = yes ]; then
             (cd "$dir" && git apply "$PATCH") || { bad "the patch does not apply"; return 2; }
         fi

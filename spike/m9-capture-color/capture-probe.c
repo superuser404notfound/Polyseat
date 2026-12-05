@@ -103,7 +103,7 @@ static void handle_capture_request(struct wl_listener *listener, void *data) {
 	struct wlr_ext_image_capture_source_v1 *source;
 	if (want_scene_source()) {
 		source = wlr_ext_image_capture_source_v1_create_with_scene_output(
-			s->scene, ev->output, s->layout);
+			s->scene_output);
 	} else {
 		source = wlr_ext_image_capture_source_v1_create_with_raw_output(ev->output);
 	}
