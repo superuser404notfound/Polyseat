@@ -10,6 +10,27 @@ that changes behaviour, including changes that need seats to be built again.
 When that happens it is written here, because it is the one kind of update that
 costs a few minutes per seat rather than a restart.
 
+## 0.55.0
+
+**Seats have to be provisioned again**, generation 76. Until then a seat keeps
+its old entries, and the daemon places the new script before it writes any that
+name it.
+
+- **Quitting a game in Moonlight ends it.** Games and launchers from Faugus,
+  Lutris, Heroic and the rest were detached commands that Sunshine forgot the
+  moment it started them, so "Quit" stopped the stream and left the game
+  running. A game without a way out of its own menu, Schlong among them, could
+  only be ended from a terminal. Each one now starts in a systemd scope of its
+  own, through the new `polyseat-game`, and quitting stops that scope: SIGTERM
+  to everything in it, SIGKILL after ten seconds. A cgroup because nothing else
+  reaches all of it: one Proton game through Faugus sat in seven sessions. A
+  client that only drops keeps its game, as before. Steam's own games are left
+  to Steam. Tested in a seat with a Proton game through Faugus, every process
+  of it gone after the stop; not yet with a quit from Moonlight itself.
+- **A Sunshine that crashes no longer takes the game with it.** The game used
+  to live in Sunshine's own cgroup, and systemd stops a whole cgroup when it
+  restarts a unit.
+
 ## 0.54.0
 
 **Seats have to be provisioned again**, generation 75: one changed line in the

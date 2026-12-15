@@ -1224,3 +1224,48 @@ func TestDesktopEntryStartsInTheGamesDirectory(t *testing.T) {
 		t.Errorf("a game without a directory changed:\n%s", plain)
 	}
 }
+
+// Quitting in Moonlight ends what the entry started, and leaves Steam's games
+// to Steam.
+//
+// Both halves have to be there together: a game started through polyseat-game
+// without the undo is contained and never stopped, and the undo without the
+// wrapper stops a scope that holds nothing.
+func TestQuittingEndsWhatTheEntryStarted(t *testing.T) {
+	ours, _ := polyseatApps(
+		[]installed{{Name: "Faugus", command: "faugus-launcher"}},
+		[]Game{
+			{Name: "Schlong", Launch: "faugus-launcher --game schlong"},
+			{Name: "DREDGE", Launch: "steam steam://rungameid/1562430"},
+		},
+	)
+
+	got := map[string]app{}
+	for _, a := range ours {
+		got[a.Name] = a
+	}
+
+	for _, name := range []string{"Faugus", "Schlong"} {
+		a := got[name]
+
+		if len(a.Detached) != 1 || !strings.HasPrefix(a.Detached[0], "setsid "+gamePath+" run ") {
+			t.Errorf("%s starts with %q, not through polyseat-game", name, a.Detached)
+		}
+
+		if len(a.PrepCmd) == 0 || a.PrepCmd[0].Undo != stopGame {
+			t.Errorf("%s has no stop when it is quit: %+v", name, a.PrepCmd)
+		}
+	}
+
+	dredge := got["DREDGE"]
+
+	if len(dredge.Detached) != 1 || dredge.Detached[0] != "setsid steam steam://rungameid/1562430" {
+		t.Errorf("a Steam game starts with %q", dredge.Detached)
+	}
+
+	for _, p := range dredge.PrepCmd {
+		if p.Undo != "" {
+			t.Errorf("quitting a Steam game runs %q", p.Undo)
+		}
+	}
+}

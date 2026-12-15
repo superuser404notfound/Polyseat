@@ -33,7 +33,7 @@ var assets embed.FS
 // This is the mechanism that fixes the sort of drift found at the end of M4,
 // where seat1 carried security.nesting and seat2 did not simply because seat1
 // was built earlier.
-const Generation = 75
+const Generation = 76
 
 // Player is the unprivileged user inside every seat that owns the session.
 const Player = "player"
@@ -3382,6 +3382,7 @@ func (p *Provisioner) stepSession(ctx context.Context) error {
 		{"/usr/local/bin/polyseat-keyboard", asset("assets/keyboard.sh")},
 		{"/usr/local/bin/polyseat-launcher", asset("assets/launcher.sh")},
 		{cappedPath, asset("assets/capped.sh")},
+		{gamePath, asset("assets/game.sh")},
 		{"/usr/local/bin/polyseat-boxart", asset("assets/boxart.py")},
 		{"/usr/local/bin/polyseat-icons", asset("assets/icons.py")},
 		{steamScriptPath, asset("assets/steam.sh")},

@@ -1926,6 +1926,25 @@ rebuilt while a game waits would turn the return into a launch again. The
 daemon asks `/serverinfo` on port 47989 (`currentgame`, the field Moonlight
 reads) before every reload and holds it while that is not 0.
 
+Quitting in Moonlight is the one moment an application is ended, and until
+0.55.0 it ended nothing. Sunshine forgets a detached command once it has started
+it, so the game went on running after the quit; one without a way out of its own
+menu (Schlong has none) could only be ended from a terminal. Every entry except
+Steam's own games now starts through `polyseat-game run`, which puts the command
+in a transient systemd scope of its own, and the entry's prep command has
+`polyseat-game stop` as its undo, which Sunshine runs on a quit and not on a
+disconnect. Stopping the scope sends SIGTERM to everything in it and SIGKILL to
+what is left after ten seconds.
+
+A cgroup and not a process group or a session, because those do not hold: one
+game through Faugus was measured in seven sessions (the runner, bubblewrap,
+wineserver and each `winedevice.exe` call setsid), and the scope held all of
+them. Steam games are left out because the command only hands a request to the
+Steam in gamescope; containing it would contain nothing, or the Steam it had to
+start. A flatpak moves itself into a scope of its own when it starts, so a
+launcher installed as a flatpak is not ended by a quit either. Lutris hands a
+game to a Lutris that is already open, which is then not ended either.
+
 The daemon still follows each seat's Sunshine log (`journalctl --user
 --follow`, started and stopped with the broker), for `CLIENT CONNECTED` alone:
 a stream shorter than the ten second sweep would otherwise never be seen, and

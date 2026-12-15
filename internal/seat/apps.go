@@ -217,6 +217,15 @@ func (p *Provisioner) WriteApps(ctx context.Context) ([]string, bool, error) {
 		p.Log("kept %d app entry/entries that were added by hand", kept)
 	}
 
+	// The script the entries start through, before the list that names it,
+	// for the reason writeGameEntries places polyseat-capped: a daemon newer
+	// than the seat would otherwise hand Sunshine games it cannot start until
+	// somebody provisions the seat again. Only when the list changed, and a
+	// daemon that writes entries naming it changes the list the first time.
+	if err := p.Client.PushFile(p.name(), gamePath, asset("assets/game.sh"), 0o755, 0, 0); err != nil {
+		return nil, false, err
+	}
+
 	// As the player, see dropScript: this is a path in their home, and the
 	// file API as root would follow a link they put there.
 	err = writeAsPlayer(ctx, p.Client, p.name(), AppsPath, bytes.NewReader(data))
@@ -345,6 +354,29 @@ const (
 	showLauncher = "/usr/local/bin/polyseat-launcher show"
 	hideLauncher = "/usr/local/bin/polyseat-launcher hide"
 )
+
+// gamePath is where the seat keeps polyseat-game, which every entry Moonlight
+// can quit starts through, and stopGame is what Sunshine runs when it is quit.
+//
+// An undo rather than anything the daemon does, because Sunshine runs an undo
+// exactly when somebody quits and not when a client merely leaves: a stream
+// that dropped must still find its game when it comes back. Sunshine also runs
+// it when it is itself stopped, which only happens with the session going down
+// around the game anyway.
+const (
+	gamePath = "/usr/local/bin/polyseat-game"
+	stopGame = gamePath + " stop"
+)
+
+// startedBySteam reports whether launch only asks Steam to start something.
+//
+// What such a command starts belongs to the Steam in gamescope and not to the
+// command, which has handed the request over and exited long before anybody
+// quits. Containing it would contain nothing, and if Steam were not running it
+// would contain the Steam it started, which quitting a game must not end.
+func startedBySteam(launch string) bool {
+	return strings.HasPrefix(launch, "steam ") || launch == "steam"
+}
 
 // Steam lives in gamescope on a workspace of its own, so picking one or the
 // other in Moonlight is a switch between the two rather than a window being
@@ -482,18 +514,28 @@ func polyseatApps(launchers []installed, games []Game) ([]app, []string) {
 
 		taken[key] = true
 
-		ours = append(ours, app{
-			Name:     name,
-			Detached: []string{"setsid " + launch},
-			// A Steam game started this way is started by the Steam that runs
-			// inside gamescope, so it appears there. A Lutris or flatpak title
-			// has no such parent and stays on the desktop, which is why the
-			// switch is part of the launcher's entry and not of this one.
+		// A Steam game started this way is started by the Steam that runs
+		// inside gamescope, so it appears there. A Lutris or flatpak title has
+		// no such parent and stays on the desktop, which is why the switch is
+		// part of the launcher's entry and not of this one.
+		entry := app{
+			Name:       name,
+			Detached:   []string{"setsid " + launch},
 			PrepCmd:    []prep{{Do: hideLauncher}},
 			ImagePath:  image,
 			WorkingDir: dir,
 			Polyseat:   true,
-		})
+		}
+
+		// Quitting it in Moonlight ends it. Everything but Steam's own games,
+		// which Steam starts and Steam ends; polyseat-game says why the rest
+		// needs a scope of its own for that.
+		if !startedBySteam(launch) {
+			entry.Detached = []string{"setsid " + gamePath + " run " + launch}
+			entry.PrepCmd[0].Undo = stopGame
+		}
+
+		ours = append(ours, entry)
 
 		names = append(names, name)
 	}
