@@ -66,25 +66,31 @@ write() {
 
         echo "fps_limit=$1"
 
-        # How the limiter waits. "late", MangoHud's default, renders the
-        # frame the moment the last one was presented and sleeps out the
-        # rest of the interval, so what goes out is almost a whole interval
-        # old. "early" sleeps first and renders last, which is fresher by up
-        # to that interval, and on a stream that age is added to every other
-        # delay in the chain.
+        # How the limiter waits, and this is about the age of the frame.
+        # MangoHud's own example file says it in one line: "early = wait
+        # before present, late = wait after present". The wait happens inside
+        # the game's present call either way. With "early" the frame is
+        # already rendered when the limiter starts sleeping, so it sits
+        # finished for the whole rest of the interval before it is handed
+        # over. With "late" it is handed over the moment it is done and the
+        # sleep comes after, so the game samples input and renders the next
+        # one at the end of the interval rather than the start. "late" is
+        # fresher by up to one interval, and it is MangoHud's default.
         #
-        # This was "late" for one release, on the theory that "early" was
-        # what made the in-game Steam overlay stutter: a budget computed
-        # before the work cannot absorb what the overlay costs, so a missed
-        # budget would push the frame to the next interval and turn 60 into
-        # 30. It was a good theory and it was wrong. The overlay stutters
-        # just as badly in a seat where MangoHud is not loaded at all and
-        # there is therefore no cap, no method and no present mode. Measured
-        # on 2026-09-21, after an autostarted Steam turned out to be
-        # inheriting none of them. So the cap is not the cause, and "early"
-        # comes back rather than paying a frame of latency for a fix that
-        # fixes nothing.
-        echo "fps_limit_method=early"
+        # This said "early" from 0.1.0 on (apart from 0.29.0) on the reverse
+        # reading: that "late" rendered right after the last present and
+        # slept before sending. MangoHud does the opposite. It cost every capped
+        # game up to a frame, and most in the game that showed it: Schlong
+        # with frame generation, 30 real frames doubled to 60, where the frame
+        # waited up to 33 ms. Switched live on 2026-12-14 in seat vince while
+        # it was being played: the player found it more direct and, if
+        # anything, smoother; larp's own log showed the same even 30 real
+        # frames, 33.3 ms apart, before and after.
+        #
+        # The older note still holds: neither method is what made the in-game
+        # Steam overlay stutter (measured 2026-09-21 with no cap loaded at
+        # all), and on 2026-10-07 neither changed the capture judder.
+        echo "fps_limit_method=late"
 
         # And how the finished frame reaches the compositor. A game with a
         # FIFO swapchain queues frames and waits for them to drain, which is

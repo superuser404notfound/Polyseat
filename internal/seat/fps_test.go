@@ -117,18 +117,14 @@ func TestFpsAsksForTheFreshestFrameItCan(t *testing.T) {
 	}
 }
 
-// And the limiter waits before the work rather than after it, which is fresher
-// by up to one interval.
-//
-// This was "late" for one release, on the theory that "early" was what made the
-// in-game Steam overlay stutter. The overlay stutters just as badly with no cap
-// loaded at all, so the cap is not the cause and the latency is not worth
-// paying. fps.sh has the measurement.
-func TestFpsWaitsBeforeTheFrameRatherThanAfterIt(t *testing.T) {
+// And the limiter waits after the present rather than before it, so a finished
+// frame is handed over at once instead of sitting out the rest of the interval.
+// fps.sh says why this was the other way round until 0.54.
+func TestFpsWaitsAfterTheFrameRatherThanBeforeIt(t *testing.T) {
 	conf, _ := runFps(t, "60")
 
-	if !strings.Contains(conf, "fps_limit_method=early") {
-		t.Errorf("the limiter does not wait early, so every frame is older than it has to be:\n%s", conf)
+	if !strings.Contains(conf, "fps_limit_method=late") {
+		t.Errorf("the limiter does not wait late, so every frame sits finished before it is sent:\n%s", conf)
 	}
 }
 

@@ -10,6 +10,24 @@ that changes behaviour, including changes that need seats to be built again.
 When that happens it is written here, because it is the one kind of update that
 costs a few minutes per seat rather than a restart.
 
+## 0.54.0
+
+**Seats have to be provisioned again**, generation 75: one changed line in the
+framerate cap.
+
+- **Capped games answer up to a frame sooner.** The framerate limiter now waits
+  after a frame is handed over rather than before, `fps_limit_method=late`,
+  which is MangoHud's own default. Polyseat asked for `early` since 0.1.0
+  (apart from 0.29.0) in the belief that it was the fresher of the two. It is
+  the other way round: MangoHud's example file says "early = wait before
+  present, late = wait after present", so with `early` every finished frame sat
+  out the rest of its interval before it reached the stream. That cost every
+  capped game up to one frame, and most where the interval is long: Schlong
+  with frame generation renders 30 real frames for a 60 fps client, and each
+  waited up to 33 ms. Switched live in a seat while it was being played, the
+  player found it more direct and, if anything, smoother, and the game's own
+  log showed the same even 30 frames, 33.3 ms apart, before and after.
+
 ## 0.53.2
 
 **NVIDIA seats get their GPU again under Incus 7.7.** After the host updated

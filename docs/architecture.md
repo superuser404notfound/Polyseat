@@ -1825,11 +1825,12 @@ own rate, and once the stream has stayed gone the daemon sets it to the seat's
 own, in the same step that puts the seat's mode back.
 
 **Two lines go into that file beside the cap, and they are about age rather than
-count.** `fps_limit_method=early` changes when the limiter waits: MangoHud's
-default renders the frame the moment the previous one was presented and sleeps
-out the rest of the interval, so what goes out is already almost an interval old
-before anything has encoded it. Sleeping first and rendering last costs the same
-heat and the same framerate. `vulkan_present_mode=mailbox` is the same idea one
+count.** `fps_limit_method=late` changes when the limiter waits: MangoHud
+sleeps after the game's present rather than before it, so a finished frame goes
+out at once and the next one is rendered at the end of the interval, with fresh
+input. Waiting before the present, which Polyseat asked for until 0.54 on a
+reversed reading of the two, left every frame sitting finished for the rest of
+the interval. Both cost the same heat and the same framerate. `vulkan_present_mode=mailbox` is the same idea one
 step further along: a FIFO swapchain queues frames and waits for them to drain,
 and nobody sees the far end of that queue over a stream, so the newest frame is
 kept and the rest dropped. Mailbox never blocks the game, so the cap is all that
