@@ -2921,11 +2921,14 @@ func (p *Provisioner) stepNvidiaUserspace(ctx context.Context) error {
 
 	// The Vulkan manifest carries the driver's API version, so it is copied
 	// from the host rather than generated. That also keeps it in step when the
-	// host driver is updated and the seat is provisioned again.
-	icd, err := os.ReadFile("/usr/share/vulkan/icd.d/nvidia_icd.json")
+	// host driver is updated and the seat is provisioned again. Where it sits
+	// on the host depends on the distribution, see nvidiaICDCandidates.
+	icd, from, err := hostNvidiaICD()
 	if err != nil {
-		p.Log("! no Vulkan manifest on the host, Vulkan will not work inside the seat: %v", err)
+		p.Log("! no usable Vulkan manifest on the host, Vulkan will not work inside the seat: %v", err)
 	} else {
+		p.Log("Vulkan manifest from %s", from)
+
 		err = p.Client.PushFile(p.name(), "/usr/share/vulkan/icd.d/nvidia_icd.json",
 			icd, 0o644, 0, 0)
 		if err != nil {
@@ -3002,9 +3005,12 @@ func (p *Provisioner) installNGX(ctx context.Context) error {
 	}
 
 	// The versioned file, reached through the soname, so that the name it
-	// lands under is the one the host is actually running.
-	if real, err := filepath.EvalSymlinks("/usr/lib/libnvidia-ngx.so.1"); err != nil {
-		p.Log("! this host's driver has no NGX library, so DLSS will not be offered: %v", err)
+	// lands under is the one the host is actually running. Looked up in every
+	// layout hostNGX knows, but always put into /usr/lib: the seat is Arch.
+	real, wine := hostNGX()
+
+	if real == "" {
+		p.Log("! this host's driver has no NGX library, so DLSS will not be offered")
 	} else if body, err := os.ReadFile(real); err != nil {
 		return err
 	} else if err := p.Client.PushFile(p.name(),
@@ -3012,9 +3018,9 @@ func (p *Provisioner) installNGX(ctx context.Context) error {
 		return err
 	}
 
-	dlls, err := filepath.Glob("/usr/lib/nvidia/wine/*.dll")
-	if err != nil {
-		return err
+	var dlls []string
+	if wine != "" {
+		dlls, _ = filepath.Glob(filepath.Join(wine, "*.dll"))
 	}
 
 	if len(dlls) == 0 {

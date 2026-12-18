@@ -10,6 +10,29 @@ that changes behaviour, including changes that need seats to be built again.
 When that happens it is written here, because it is the one kind of update that
 costs a few minutes per seat rather than a restart.
 
+## 0.55.1
+
+**Seats on NVIDIA hosts other than Arch get Vulkan.** Provisioning copied the
+host's Vulkan manifest from `/usr/share/vulkan/icd.d/nvidia_icd.json` only,
+which is where Arch keeps it. NVIDIA's own `.run` installer puts it in
+`/etc/vulkan/icd.d`, and Fedora names it `nvidia_icd.x86_64.json`; on such a
+host the seat got no manifest at all and Vulkan saw no GPU, with only a line in
+the provisioning log to say so. Reported by someone who worked around it by
+mounting the host's `/etc/vulkan/icd.d` into the seat. The manifest is now
+looked for in `/etc`, `/usr/local/share` and `/usr/share`, in the order the
+Vulkan loader itself uses, under both names, and the log says which file it
+came from. A `library_path` with a directory in it is cut down to the file
+name, since the host's directories mean nothing in an Arch seat and a bare name
+is what lets 32 bit games find their half of the driver.
+
+The DLSS files had the same Arch path in them: `libnvidia-ngx` and the wine
+DLLs are now also found in `/usr/lib64` and `/usr/lib/x86_64-linux-gnu`.
+
+Seats do not have to be provisioned again on Arch. On a host that was affected,
+provision the seat once, and a disk device added by hand for the manifest can
+go. Tested against the file layouts of each distribution, not on a real Debian
+or Fedora host.
+
 ## 0.55.0
 
 **Seats have to be provisioned again**, generation 76. Until then a seat keeps
