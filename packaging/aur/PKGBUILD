@@ -1,7 +1,7 @@
 # Maintainer: rooky <superuser404@tuta.com>
 
 pkgname=polyseat
-pkgver=0.55.0
+pkgver=0.55.1
 pkgrel=1
 pkgdesc="Several people playing on one Linux PC at once, each in an isolated seat streamed to their own Moonlight client"
 arch=('x86_64')
@@ -48,7 +48,7 @@ optdepends=(
 install=polyseat.install
 
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('90e5969ba401ed642a3769b88e095a450bccf6e10e2e2e6468380af64a233b89')
+sha256sums=('ebe1095cb0e5d67e694da49805ec99eaf1c8a71592afbc34392f739b27bee8c7')
 
 _src="Polyseat-$pkgver"
 
